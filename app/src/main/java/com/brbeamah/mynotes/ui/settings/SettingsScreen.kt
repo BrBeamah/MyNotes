@@ -1,8 +1,7 @@
 package com.brbeamah.mynotes.ui.settings
 
-import android.app.Activity
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -12,83 +11,76 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.brbeamah.mynotes.data.sync.DriveAuthManager
-import com.brbeamah.mynotes.data.sync.DriveAuthResult
-import com.brbeamah.mynotes.data.sync.SyncSettings
-import com.brbeamah.mynotes.data.sync.SyncStatus
-import kotlinx.coroutines.launch
+import com.brbeamah.mynotes.data.sync.BackupManager
+import com.brbeamah.mynotes.data.sync.BackupPreferencesState
+import com.brbeamah.mynotes.ui.BackupOpStatus
+import com.brbeamah.mynotes.ui.theme.LocalStatusColors
 import java.text.DateFormat
 import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
-    settings: SyncSettings,
-    syncStatus: SyncStatus,
-    driveAuthManager: DriveAuthManager,
+    backupPrefs: BackupPreferencesState,
+    backupOpStatus: BackupOpStatus,
     onBack: () -> Unit,
-    onSetLocalOnly: (Boolean) -> Unit,
-    onUpdateDriveFolder: (folderId: String?, folderName: String) -> Unit,
-    onConnectedWithToken: (String) -> Unit,
-    onSyncNow: () -> Unit,
+    onExportBackup: (Uri) -> Unit,
+    onRestoreBackup: (Uri, replaceExisting: Boolean) -> Unit,
     onLoadSampleData: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
-    var folderNameDraft by remember(settings.driveFolderName) { mutableStateOf(settings.driveFolderName) }
-    var folderIdDraft by remember(settings.driveFolderId) { mutableStateOf(settings.driveFolderId.orEmpty()) }
-    var authFeedback by remember { mutableStateOf<String?>(null) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
 
-    val consentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartIntentSenderForResult()
-    ) { activityResult ->
-        if (activityResult.resultCode == Activity.RESULT_OK) {
-            when (val res = driveAuthManager.extractTokenFromConsentResult(activityResult.data)) {
-                is DriveAuthResult.Authorized -> {
-                    authFeedback = "Google Drive connected!"
-                    onConnectedWithToken(res.accessToken)
-                }
-                is DriveAuthResult.Error -> authFeedback = res.message
-                is DriveAuthResult.NeedsConsent -> authFeedback = "Additional consent required."
-            }
-        } else {
-            authFeedback = "Google Drive authorization canceled."
-        }
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/zip")
+    ) { uri ->
+        if (uri != null) onExportBackup(uri)
     }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) pendingRestoreUri = uri
+    }
+
+    val isBusy = backupOpStatus is BackupOpStatus.Working
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Sync & Settings") },
+                title = { Text("Backup & Settings") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -105,7 +97,7 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Mode & Status Card
+            // Backup & Restore Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
@@ -114,132 +106,121 @@ fun SettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Text("Google Drive Live Sync", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = "Backup & Restore",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Export a single .zip backup containing all your tasks, maintenance history, permanent specs, tags, notes, and photos. You can save it straight to Google Drive or Downloads via Android's file picker—no sign-in setup needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Local-Only Offline Mode", style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                text = "Use the app locally without Google Drive until you configure OAuth.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                    val lastBackupText = backupPrefs.lastBackupTimeMillis?.let { ts ->
+                        val formatted = DateFormat.getDateTimeInstance().format(Date(ts))
+                        val detail = backupPrefs.lastBackupSummary?.let { " ($it)" }.orEmpty()
+                        "Last backup: $formatted$detail"
+                    } ?: "No backup exported yet."
+
+                    Text(
+                        text = lastBackupText,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    when (backupOpStatus) {
+                        is BackupOpStatus.Working -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                                Text(backupOpStatus.label, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
-                        Switch(
-                            checked = settings.localOnlyMode,
-                            onCheckedChange = onSetLocalOnly
-                        )
+                        is BackupOpStatus.Success -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = LocalStatusColors.current.onTrack,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = backupOpStatus.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = LocalStatusColors.current.onTrack
+                                )
+                            }
+                        }
+                        is BackupOpStatus.Error -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = backupOpStatus.message,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        is BackupOpStatus.Idle -> Unit
                     }
 
                     HorizontalDivider()
 
-                    val statusText = when (syncStatus) {
-                        is SyncStatus.LocalOnly -> "Local-only mode active (data saved on device)"
-                        is SyncStatus.Idle -> "Ready to sync with Google Drive"
-                        is SyncStatus.Syncing -> "Syncing with Google Drive..."
-                        is SyncStatus.Synced -> {
-                            val formatted = DateFormat.getDateTimeInstance().format(Date(syncStatus.timestampMillis))
-                            "Last synced: $formatted"
-                        }
-                        is SyncStatus.Offline -> "Offline — edits queued for automatic upload"
-                        is SyncStatus.NeedsAuth -> "Google Drive sign-in required"
-                        is SyncStatus.Error -> "Sync error: ${syncStatus.message}"
-                    }
-                    Text(
-                        text = statusText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (syncStatus is SyncStatus.Error) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
-                    )
-
-                    authFeedback?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Button(
+                        onClick = { exportLauncher.launch(BackupManager.suggestedBackupFileName()) },
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Button(
-                            onClick = {
-                                scope.launch {
-                                    when (val res = driveAuthManager.requestAccessToken()) {
-                                        is DriveAuthResult.Authorized -> {
-                                            authFeedback = "Google Drive connected!"
-                                            onConnectedWithToken(res.accessToken)
-                                        }
-                                        is DriveAuthResult.NeedsConsent -> {
-                                            consentLauncher.launch(
-                                                IntentSenderRequest.Builder(res.pendingIntent.intentSender).build()
-                                            )
-                                        }
-                                        is DriveAuthResult.Error -> {
-                                            authFeedback = res.message
-                                        }
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.CloudSync, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
-                            Text("Connect Drive")
-                        }
+                        Icon(Icons.Default.Backup, contentDescription = null)
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text("Export Full Backup (.zip)")
+                    }
 
-                        OutlinedButton(
-                            onClick = onSyncNow,
-                            enabled = !settings.localOnlyMode
-                        ) {
-                            Icon(Icons.Default.Sync, contentDescription = null)
-                            Spacer(Modifier.padding(horizontal = 4.dp))
-                            Text("Sync Now")
-                        }
+                    OutlinedButton(
+                        onClick = { restoreLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.Restore, contentDescription = null)
+                        Spacer(Modifier.padding(horizontal = 4.dp))
+                        Text("Restore from Backup (.zip)")
                     }
                 }
             }
 
-            // Shared Folder Settings
+            // Reinstall Tip Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("Shared Drive Folder", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        text = "The app looks for a folder named \"App_MyNotes\" (including Shared With Me folders), or you can paste an exact Google Drive Folder ID below.",
+                        text = "Tip for Future App Updates",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Before uninstalling and reinstalling a new APK version, tap \"Export Full Backup (.zip)\" and save it to your Google Drive or Downloads folder. After reinstalling, come back here and tap \"Restore from Backup (.zip)\" to get everything back in seconds.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    OutlinedTextField(
-                        value = folderNameDraft,
-                        onValueChange = { folderNameDraft = it },
-                        label = { Text("Folder Name") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = folderIdDraft,
-                        onValueChange = { folderIdDraft = it },
-                        label = { Text("Optional Exact Folder ID") },
-                        placeholder = { Text("Leave blank to auto-discover App_MyNotes") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedButton(
-                        onClick = { onUpdateDriveFolder(folderIdDraft.ifBlank { null }, folderNameDraft) }
-                    ) {
-                        Text("Save Folder Settings")
-                    }
                 }
             }
 
@@ -266,5 +247,42 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    pendingRestoreUri?.let { uri ->
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = { Text("How should we restore?") },
+            text = {
+                Text(
+                    "Choose \"Replace All\" for a clean restore after reinstalling the app, or \"Merge\" to combine the backup with your current local data."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingRestoreUri = null
+                        onRestoreBackup(uri, true)
+                    }
+                ) {
+                    Text("Replace All")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { pendingRestoreUri = null }) {
+                        Text("Cancel")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            pendingRestoreUri = null
+                            onRestoreBackup(uri, false)
+                        }
+                    ) {
+                        Text("Merge")
+                    }
+                }
+            }
+        )
     }
 }

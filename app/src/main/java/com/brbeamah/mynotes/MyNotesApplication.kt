@@ -4,9 +4,7 @@ import android.app.Application
 import android.content.Context
 import com.brbeamah.mynotes.data.local.AppDatabase
 import com.brbeamah.mynotes.data.repository.MyNotesRepository
-import com.brbeamah.mynotes.data.sync.DriveApiClient
-import com.brbeamah.mynotes.data.sync.DriveAuthManager
-import com.brbeamah.mynotes.data.sync.DriveSyncManager
+import com.brbeamah.mynotes.data.sync.BackupManager
 import com.brbeamah.mynotes.data.sync.MediaStorageManager
 import com.brbeamah.mynotes.data.sync.SyncPreferences
 import com.brbeamah.mynotes.widget.UpcomingTasksWidgetUpdater
@@ -21,17 +19,13 @@ class AppContainer(context: Context) {
     val database: AppDatabase = AppDatabase.getInstance(context)
     val syncPreferences: SyncPreferences = SyncPreferences(context)
     val mediaStorage: MediaStorageManager = MediaStorageManager(context)
-    val driveAuth: DriveAuthManager = DriveAuthManager(context)
-    val driveApi: DriveApiClient = DriveApiClient()
 
-    val syncManager: DriveSyncManager = DriveSyncManager(
+    val backupManager: BackupManager = BackupManager(
         context = context,
         dao = database.myNotesDao(),
-        preferences = syncPreferences,
-        driveApi = driveApi,
-        authManager = driveAuth,
         mediaStorage = mediaStorage,
-        onSyncCompleted = {
+        preferences = syncPreferences,
+        onRestoreCompleted = {
             appScope.launch { UpcomingTasksWidgetUpdater.refresh(context) }
         }
     )
@@ -39,7 +33,6 @@ class AppContainer(context: Context) {
     val repository: MyNotesRepository = MyNotesRepository(
         dao = database.myNotesDao(),
         onLocalChange = {
-            syncManager.scheduleDebouncedSync()
             appScope.launch { UpcomingTasksWidgetUpdater.refresh(context) }
         }
     )

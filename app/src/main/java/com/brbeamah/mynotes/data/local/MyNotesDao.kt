@@ -138,6 +138,33 @@ interface MyNotesDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMediaAttachment(item: MediaAttachmentEntity)
 
+    @Query("DELETE FROM tag_groups")
+    suspend fun deleteAllTagGroups()
+
+    @Query("DELETE FROM tags")
+    suspend fun deleteAllTags()
+
+    @Query("DELETE FROM tasks")
+    suspend fun deleteAllTasks()
+
+    @Query("DELETE FROM task_tags")
+    suspend fun deleteAllTaskTags()
+
+    @Query("DELETE FROM reference_specs")
+    suspend fun deleteAllReferenceSpecs()
+
+    @Query("DELETE FROM maintenance_logs")
+    suspend fun deleteAllMaintenanceLogs()
+
+    @Query("DELETE FROM notes")
+    suspend fun deleteAllNotes()
+
+    @Query("DELETE FROM note_tags")
+    suspend fun deleteAllNoteTags()
+
+    @Query("DELETE FROM media_attachments")
+    suspend fun deleteAllMediaAttachments()
+
     @Transaction
     suspend fun applyMergedSnapshot(
         tagGroups: List<TagGroupEntity>,
@@ -159,5 +186,29 @@ interface MyNotesDao {
         if (notes.isNotEmpty()) upsertNotes(notes)
         if (noteTags.isNotEmpty()) upsertNoteTags(noteTags)
         if (media.isNotEmpty()) upsertMediaAttachments(media)
+    }
+
+    @Transaction
+    suspend fun replaceAllWithSnapshot(
+        tagGroups: List<TagGroupEntity>,
+        tags: List<TagEntity>,
+        tasks: List<TaskEntity>,
+        taskTags: List<TaskTagCrossRef>,
+        specs: List<ReferenceSpecEntity>,
+        logs: List<MaintenanceLogEntity>,
+        notes: List<NoteEntity>,
+        noteTags: List<NoteTagCrossRef>,
+        media: List<MediaAttachmentEntity>
+    ) {
+        deleteAllTagGroups()
+        deleteAllTags()
+        deleteAllTasks()
+        deleteAllTaskTags()
+        deleteAllReferenceSpecs()
+        deleteAllMaintenanceLogs()
+        deleteAllNotes()
+        deleteAllNoteTags()
+        deleteAllMediaAttachments()
+        applyMergedSnapshot(tagGroups, tags, tasks, taskTags, specs, logs, notes, noteTags, media)
     }
 }

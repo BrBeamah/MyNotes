@@ -36,10 +36,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.brbeamah.mynotes.data.model.MediaOwnerType
 import com.brbeamah.mynotes.data.model.TaskWithDetails
-import com.brbeamah.mynotes.data.sync.SyncStatus
 import com.brbeamah.mynotes.ui.MainViewModel
 import com.brbeamah.mynotes.ui.components.QuickLogMaintenanceSheet
-import com.brbeamah.mynotes.ui.components.SyncStatusChip
 import com.brbeamah.mynotes.ui.history.HistoryScreen
 import com.brbeamah.mynotes.ui.notes.NoteEditorScreen
 import com.brbeamah.mynotes.ui.notes.NotesScreen
@@ -98,12 +96,6 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         deepLinkTaskId = intent.getStringExtra(EXTRA_TASK_ID)
     }
-
-    override fun onResume() {
-        super.onResume()
-        val app = application as MyNotesApplication
-        app.container.syncManager.scheduleDebouncedSync()
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -117,8 +109,8 @@ private fun MyNotesAppRoot(
     val tagGroups by viewModel.tagGroups.collectAsState()
     val notes by viewModel.notes.collectAsState()
     val historyLogs by viewModel.historyLogs.collectAsState()
-    val syncStatus by viewModel.syncStatus.collectAsState()
-    val syncSettings by viewModel.syncSettings.collectAsState()
+    val backupPrefs by viewModel.backupPrefs.collectAsState()
+    val backupOpStatus by viewModel.backupOpStatus.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
 
@@ -212,14 +204,14 @@ private fun MyNotesAppRoot(
 
         is AppOverlay.Settings -> {
             SettingsScreen(
-                settings = syncSettings,
-                syncStatus = syncStatus,
-                driveAuthManager = viewModel.container.driveAuth,
-                onBack = { overlay = AppOverlay.None },
-                onSetLocalOnly = { viewModel.setLocalOnlyMode(it) },
-                onUpdateDriveFolder = { id, name -> viewModel.updateDriveFolder(id, name) },
-                onConnectedWithToken = { viewModel.connectDriveWithToken(it) },
-                onSyncNow = { viewModel.triggerSync() },
+                backupPrefs = backupPrefs,
+                backupOpStatus = backupOpStatus,
+                onBack = {
+                    viewModel.clearBackupStatus()
+                    overlay = AppOverlay.None
+                },
+                onExportBackup = { viewModel.exportBackup(it) },
+                onRestoreBackup = { uri, replace -> viewModel.restoreBackup(uri, replace) },
                 onLoadSampleData = { viewModel.loadSampleData() }
             )
         }
@@ -230,21 +222,11 @@ private fun MyNotesAppRoot(
                     TopAppBar(
                         title = { Text(currentTab.label) },
                         actions = {
-                            SyncStatusChip(
-                                syncStatus = syncStatus,
-                                onClick = {
-                                    if (syncStatus is SyncStatus.LocalOnly || syncStatus is SyncStatus.NeedsAuth || syncStatus is SyncStatus.Error) {
-                                        overlay = AppOverlay.Settings
-                                    } else {
-                                        viewModel.triggerSync()
-                                    }
-                                }
-                            )
                             IconButton(onClick = { overlay = AppOverlay.Search }) {
                                 Icon(Icons.Default.Search, contentDescription = "Search")
                             }
                             IconButton(onClick = { overlay = AppOverlay.Settings }) {
-                                Icon(Icons.Default.Settings, contentDescription = "Settings")
+                                Icon(Icons.Default.Settings, contentDescription = "Backup & Settings")
                             }
                         }
                     )
@@ -282,8 +264,6 @@ private fun MyNotesAppRoot(
                         BottomTab.UPCOMING -> {
                             UpcomingScreen(
                                 tasks = tasks,
-                                isSyncing = syncStatus is SyncStatus.Syncing,
-                                onRefresh = { viewModel.triggerSync() },
                                 onTaskClick = { overlay = AppOverlay.TaskDetail(it) },
                                 onQuickLogClick = { quickLogTask = it },
                                 onTagClick = { tagId ->

@@ -19,9 +19,7 @@ import com.brbeamah.mynotes.data.model.NoteWithDetails
 import com.brbeamah.mynotes.data.model.TagGroupWithTags
 import com.brbeamah.mynotes.data.model.TaskType
 import com.brbeamah.mynotes.data.model.TaskWithDetails
-import com.brbeamah.mynotes.data.sync.DriveAuthResult
-import com.brbeamah.mynotes.data.sync.SyncSettings
-import com.brbeamah.mynotes.data.sync.SyncStatus
+import com.brbeamah.mynotes.data.sync.BackupPreferencesState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -30,6 +28,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+sealed class BackupOpStatus {
+    data object Idle : BackupOpStatus()
+    data class Working(val label: String) : BackupOpStatus()
+    data class Success(val message: String) : BackupOpStatus()
+    data class Error(val message: String) : BackupOpStatus()
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(val container: AppContainer) : ViewModel() {
@@ -48,9 +53,11 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
     val historyLogs: StateFlow<List<MaintenanceLogWithDetails>> = repo.historyLogsWithDetails
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val syncStatus: StateFlow<SyncStatus> = container.syncManager.syncStatus
-    val syncSettings: StateFlow<SyncSettings> = container.syncPreferences.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncSettings())
+    val backupPrefs: StateFlow<BackupPreferencesState> = container.syncPreferences.backupStateFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), BackupPreferencesState())
+
+    private val _backupOpStatus = MutableStateFlow<BackupOpStatus>(BackupOpStatus.Idle)
+    val backupOpStatus: StateFlow<BackupOpStatus> = _backupOpStatus.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -67,34 +74,37 @@ class MainViewModel(val container: AppContainer) : ViewModel() {
         _searchQuery.value = query
     }
 
-    fun triggerSync(explicitToken: String? = null) {
-        viewModelScope.launch {
-            container.syncManager.syncNow(explicitToken)
-        }
-    }
+    // --- Backup & Restore ---
 
-    suspend fun requestDriveAuth(): DriveAuthResult = container.driveAuth.requestAccessToken()
-
-    fun setLocalOnlyMode(localOnly: Boolean) {
+    fun exportBackup(destUri: Uri) {
         viewModelScope.launch {
-            container.syncPreferences.setLocalOnlyMode(localOnly)
-            if (!localOnly) {
-                container.syncManager.syncNow()
+            _backupOpStatus.value = BackupOpStatus.Working("Creating backup...")
+            runCatching {
+                container.backupManager.exportBackupToUri(destUri)
+            }.onSuccess { summary ->
+                _backupOpStatus.value = BackupOpStatus.Success("Backup saved (${summary.format()})")
+            }.onFailure { err ->
+                _backupOpStatus.value = BackupOpStatus.Error(err.localizedMessage ?: "Backup failed")
             }
         }
     }
 
-    fun updateDriveFolder(folderId: String?, folderName: String) {
+    fun restoreBackup(sourceUri: Uri, replaceExisting: Boolean) {
         viewModelScope.launch {
-            container.syncPreferences.setDriveFolder(folderId, folderName)
+            _backupOpStatus.value = BackupOpStatus.Working("Restoring backup...")
+            runCatching {
+                container.backupManager.restoreBackupFromUri(sourceUri, replaceExisting)
+            }.onSuccess { summary ->
+                val mode = if (replaceExisting) "Restored" else "Merged"
+                _backupOpStatus.value = BackupOpStatus.Success("$mode backup (${summary.format()})")
+            }.onFailure { err ->
+                _backupOpStatus.value = BackupOpStatus.Error(err.localizedMessage ?: "Restore failed")
+            }
         }
     }
 
-    fun connectDriveWithToken(accessToken: String) {
-        viewModelScope.launch {
-            container.syncPreferences.setLocalOnlyMode(false)
-            container.syncManager.syncNow(explicitToken = accessToken)
-        }
+    fun clearBackupStatus() {
+        _backupOpStatus.value = BackupOpStatus.Idle
     }
 
     fun loadSampleData() {

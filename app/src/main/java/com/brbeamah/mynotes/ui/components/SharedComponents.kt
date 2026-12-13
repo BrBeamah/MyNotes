@@ -71,7 +71,6 @@ import com.brbeamah.mynotes.data.model.DueStatus
 import com.brbeamah.mynotes.data.model.ScheduleCalculator
 import com.brbeamah.mynotes.data.model.TagWithGroup
 import com.brbeamah.mynotes.data.sync.MediaStorageManager
-import com.brbeamah.mynotes.data.sync.SyncStatus
 import com.brbeamah.mynotes.ui.theme.LocalStatusColors
 
 @Composable
@@ -137,40 +136,6 @@ fun TagChipFlowRow(
             }
         }
     }
-}
-
-@Composable
-fun SyncStatusChip(
-    syncStatus: SyncStatus,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val (icon, label, tint) = when (syncStatus) {
-        is SyncStatus.LocalOnly -> Triple(Icons.Default.PhoneAndroid, "Local", MaterialTheme.colorScheme.onSurfaceVariant)
-        is SyncStatus.Idle -> Triple(Icons.Default.CloudDone, "Drive", MaterialTheme.colorScheme.primary)
-        is SyncStatus.Syncing -> Triple(Icons.Default.CloudSync, "Syncing", MaterialTheme.colorScheme.primary)
-        is SyncStatus.Synced -> Triple(Icons.Default.CloudDone, "Synced", LocalStatusColors.current.onTrack)
-        is SyncStatus.Offline -> Triple(Icons.Default.CloudOff, "Offline", LocalStatusColors.current.dueSoon)
-        is SyncStatus.NeedsAuth -> Triple(Icons.Default.ErrorOutline, "Sign In", LocalStatusColors.current.dueSoon)
-        is SyncStatus.Error -> Triple(Icons.Default.ErrorOutline, "Sync Err", LocalStatusColors.current.overdue)
-    }
-
-    AssistChip(
-        onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-        leadingIcon = {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = tint,
-                modifier = Modifier.size(16.dp)
-            )
-        },
-        colors = AssistChipDefaults.assistChipColors(
-            leadingIconContentColor = tint
-        ),
-        modifier = modifier
-    )
 }
 
 @Composable

@@ -41,12 +41,9 @@ import com.brbeamah.mynotes.ui.components.DueStatusBadge
 import com.brbeamah.mynotes.ui.components.TagChipFlowRow
 import com.brbeamah.mynotes.ui.theme.LocalStatusColors
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UpcomingScreen(
     tasks: List<TaskWithDetails>,
-    isSyncing: Boolean,
-    onRefresh: () -> Unit,
     onTaskClick: (String) -> Unit,
     onQuickLogClick: (TaskWithDetails) -> Unit,
     onTagClick: (String) -> Unit,
@@ -80,11 +77,7 @@ fun UpcomingScreen(
         }
     }
 
-    PullToRefreshBox(
-        isRefreshing = isSyncing,
-        onRefresh = onRefresh,
-        modifier = Modifier.fillMaxSize()
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
         if (tasks.isEmpty()) {
             Box(
                 modifier = Modifier

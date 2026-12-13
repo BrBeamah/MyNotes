@@ -427,7 +427,7 @@ fun TaskDetailScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete Task?") },
-            text = { Text("This will soft-delete \"${task.task.title}\" and sync the deletion to Google Drive.") },
+            text = { Text("This will delete \"${task.task.title}\" from your task list.") },
             confirmButton = {
                 Button(
                     onClick = {
