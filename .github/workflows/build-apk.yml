@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -30,9 +33,25 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
+      - name: Copy APK as MyNotes.apk
+        run: cp app/build/outputs/apk/debug/app-debug.apk MyNotes.apk
+
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: MyNotes-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: MyNotes.apk
           retention-days: 30
+
+      - name: Publish 1-Click Latest Release APK
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest MyNotes.apk --clobber
+          else
+            gh release create latest MyNotes.apk \
+              --title "MyNotes (Latest Build)" \
+              --notes "Latest automatically built Android APK for MyNotes. Download and install MyNotes.apk directly on your Pixel."
+          fi
