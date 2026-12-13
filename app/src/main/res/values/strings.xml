@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MyNotes</string>
+    <string name="widget_description">Upcoming and overdue maintenance tasks at a glance</string>
+</resources>
